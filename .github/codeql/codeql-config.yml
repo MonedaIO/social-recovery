@@ -1,0 +1,30 @@
+name: "CodeQL config for Solidity + TypeScript"
+
+languages: 
+  - javascript
+  - cpp  # For Solidity
+
+paths:
+  - contracts/
+  - test/
+  - scripts/
+
+paths-ignore:
+  - node_modules/
+  - dist/
+  - build/
+
+queries:
+  - uses: security-and-quality
+
+packs:
+  cpp:
+    - codeql/cpp-queries
+  javascript:
+    - codeql/javascript-queries
+
+build-mode: manual
+
+command: |
+  npm install
+  npm run build || true
