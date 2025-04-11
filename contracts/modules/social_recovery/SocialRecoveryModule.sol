@@ -35,8 +35,8 @@ contract SocialRecoveryModule is GuardianStorage {
     mapping(bytes32 => mapping(address => bool)) internal confirmedHashes;
     mapping(address => uint256) internal walletsNonces;
 
-    // Recovery period per wallet
-    mapping(address => uint256) internal recoveryPeriods;
+    // Recovery period
+    uint256 internal immutable recoveryPeriod;
 
     event RecoveryExecuted(
         address indexed wallet,
@@ -58,7 +58,9 @@ contract SocialRecoveryModule is GuardianStorage {
         _;
     }
 
-    constructor() {}
+    constructor(uint256 _recoveryPeriod) {
+        recoveryPeriod = _recoveryPeriod;	
+    }
 
     ////////////////
 
