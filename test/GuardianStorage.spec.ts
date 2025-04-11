@@ -350,5 +350,41 @@ describe("GuardianStorage", async () => {
       expect(await socialRecoveryModule.threshold(account.target)).to.eq(0);
       expect((await socialRecoveryModule.getGuardians(account.target)).length).to.eq(0);
     });
+
+    it("should correctly remove a middle guardian from a multi-guardian linked list", async () => {
+      const { account, socialRecoveryModule, guardianStorage } = await loadFixture(setupTests);
+
+      // Add three guardians with the same threshold so that the linked list order is determinable.
+      // The new guardian is always inserted at the head.
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 1);
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian3.address, 1);
+
+      // After additions, the linked list order should be:
+      // [guardian3, guardian2, guardian1]
+      const initialGuardians = await socialRecoveryModule.getGuardians(account.target);
+      expect(initialGuardians).to.deep.eq([
+        guardian3.address,
+        guardian2.address,
+        guardian1.address,
+      ]);
+
+      // Remove the middle guardian (guardian2) using its own removeSelfGuardian method.
+      // The new loop in removeSelfGuardian should safely locate guardian2's previous guardian.
+      await expect(
+        socialRecoveryModule.connect(guardian2).removeSelfGuardian(account.target)
+      )
+        .to.emit(guardianStorage, "GuardianRevoked")
+        .withArgs(account.target, guardian2.address);
+
+      // After removal, the linked list should be updated correctly:
+      // Remaining guardians should be [guardian3, guardian1].
+      const finalGuardians = await socialRecoveryModule.getGuardians(account.target);
+      expect(finalGuardians).to.deep.eq([guardian3.address, guardian1.address]);
+
+      // Additionally, check that the guardians count and threshold are updated as expected.
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(2);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(1);
+    });
   });
 });
