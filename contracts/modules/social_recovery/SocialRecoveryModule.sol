@@ -59,7 +59,7 @@ contract SocialRecoveryModule is GuardianStorage {
     }
 
     constructor(uint256 _recoveryPeriod) {
-        recoveryPeriod = _recoveryPeriod;	
+        recoveryPeriod = _recoveryPeriod;
     }
 
     ////////////////
