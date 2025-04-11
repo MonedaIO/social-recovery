@@ -32,7 +32,7 @@ describe("SocialRecoveryModule", async () => {
     account: TestExecutor,
     period: number = 3600
   ) {
-    const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [period]);
+    const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, period]);
     await account.exec(socialRecoveryModule.target, 0, setData);
   }
 
@@ -734,7 +734,7 @@ describe("SocialRecoveryModule", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
       expect(await socialRecoveryModule.getRecoveryPeriod(account.target)).to.equal(0);
 
-      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [3600]);
+      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 3600]);
       await account.exec(socialRecoveryModule.target, 0, setData);
 
       expect(await socialRecoveryModule.getRecoveryPeriod(account.target)).to.equal(3600);
@@ -742,17 +742,17 @@ describe("SocialRecoveryModule", async () => {
 
     it("should revert when setting the recovery period to zero", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
-      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [0]);
+      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 0]);
       await expect(account.exec(socialRecoveryModule.target, 0, setData)).to.be.revertedWith("SM: invalid recovery period");
     });
 
     it("should revert when trying to set the recovery period twice", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
-    
-      const firstSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [3600]);
+      
+      const firstSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 3600]);
       await account.exec(socialRecoveryModule.target, 0, firstSet);
       
-      const secondSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [7200]);
+      const secondSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 7200]);
       await expect(account.exec(socialRecoveryModule.target, 0, secondSet)).to.be.revertedWith("SM: recovery period already set");
     });
   });
