@@ -273,4 +273,82 @@ describe("GuardianStorage", async () => {
       expect(await socialRecoveryModule.threshold(account.target)).to.eq(2);
     });
   });
+  describe("Removing Self Guardian", async () => {
+    it("should revert if caller is not a guardian", async () => {
+      const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await expect(
+        socialRecoveryModule.connect(notGuardian).removeSelfGuardian(account.target)
+      ).to.be.revertedWith("GS: caller is not a guardian");
+    });
+
+    it("should remove guardian without changing threshold if removal does not change threshold", async () => {
+      const { account, socialRecoveryModule, guardianStorage } = await loadFixture(setupTests);
+      // Add two guardians with the same threshold (1) so that overall threshold remains 1.
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 1);
+
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian1.address)).to.eq(true);
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian2.address)).to.eq(true);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(1);
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(2);
+
+      // guardian1 removes itself.
+      await expect(
+        socialRecoveryModule.connect(guardian1).removeSelfGuardian(account.target)
+      )
+        .to.emit(guardianStorage, "GuardianRevoked")
+        .and.to.not.emit(guardianStorage, "ChangedThreshold");
+
+      // Verify post-removal state.
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian1.address)).to.eq(false);
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian2.address)).to.eq(true);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(1);
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(1);
+    });
+
+    it("should remove guardian and update threshold if removal adjusts threshold", async () => {
+      const { account, socialRecoveryModule, guardianStorage } = await loadFixture(setupTests);
+      // Add two guardians so that the second addition updates the threshold to 2.
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 2);
+
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(2);
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(2);
+
+      // guardian1 removes itself. Since the new count will be 1,
+      // the computed new threshold becomes 1 (changed from 2).
+      await expect(
+        socialRecoveryModule.connect(guardian1).removeSelfGuardian(account.target)
+      )
+        .to.emit(guardianStorage, "GuardianRevoked")
+        .and.to.emit(guardianStorage, "ChangedThreshold");
+
+      // Verify that guardian1 is removed, threshold is updated, and guardian2 remains.
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian1.address)).to.eq(false);
+      expect(await socialRecoveryModule.isGuardian(account.target, guardian2.address)).to.eq(true);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(1);
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(1);
+    });
+
+    it("should remove the only guardian and reset threshold to 0", async () => {
+      const { account, socialRecoveryModule, guardianStorage } = await loadFixture(setupTests);
+      // Add a single guardian (threshold will be 1).
+      await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
+
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(1);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(1);
+
+      // Removing the only guardian; computed new count is 0 and threshold resets to 0.
+      await expect(
+        socialRecoveryModule.connect(guardian1).removeSelfGuardian(account.target)
+      )
+        .to.emit(guardianStorage, "GuardianRevoked")
+        .and.to.emit(guardianStorage, "ChangedThreshold");
+
+      // Verify that the wallet now has no guardians and the threshold has been reset to 0.
+      expect(await socialRecoveryModule.guardiansCount(account.target)).to.eq(0);
+      expect(await socialRecoveryModule.threshold(account.target)).to.eq(0);
+      expect((await socialRecoveryModule.getGuardians(account.target)).length).to.eq(0);
+    });
+  });
 });

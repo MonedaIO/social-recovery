@@ -4,6 +4,18 @@ pragma solidity >=0.8.12 <0.9.0;
 import {IGuardianStorage} from "./IGuardianStorage.sol";
 import {ISafe} from "./../../../interfaces/ISafe.sol";
 
+// Custom errors with descriptive messages
+error ModuleNotEnabled(string message);
+error ZeroThreshold(string message);
+error InvalidGuardian(string message);
+error GuardianIsOwner(string message);
+error DuplicateGuardian(string message);
+error InvalidPreviousGuardian(string message);
+error InvalidThreshold(string message);
+error ThresholdExceedsGuardianCount(string message);
+error CallerNotGuardian(string message);
+error GuardianNotFound(string message);
+
 /**
  * @title GuardianStorage
  * @notice Contract storing the state of wallets related to guardians.
@@ -29,11 +41,11 @@ contract GuardianStorage is IGuardianStorage {
     event ChangedThreshold(address indexed wallet, uint256 threshold);
 
     /**
-     * @dev Throws if the caller is not an enabled module.
+     * @dev Reverts if the caller is not an enabled module.
      */
     modifier onlyWhenModuleIsEnabled() {
-        // solhint-disable-next-line reason-string
-        require(ISafe(payable(msg.sender)).isModuleEnabled(address(this)), "GS: method only callable when module is enabled");
+        if (!ISafe(payable(msg.sender)).isModuleEnabled(address(this)))
+            revert ModuleNotEnabled("GS: module not enabled");
         _;
     }
 
@@ -42,12 +54,15 @@ contract GuardianStorage is IGuardianStorage {
      * @param _guardian The guardian to add.
      */
     function addGuardianWithThreshold(address _guardian, uint256 _threshold) external onlyWhenModuleIsEnabled() {
-        require(_threshold > 0, "GS: threshold cannot be 0");
-        require(_guardian != address(0) && _guardian != SENTINEL_GUARDIANS && _guardian != msg.sender, "GS: invalid guardian");
-        require(!ISafe(payable(msg.sender)).isOwner(_guardian), "GS: guardian cannot be an owner");
+        if (_threshold == 0) revert ZeroThreshold("GS: zero threshold");
+        if (_guardian == address(0) || _guardian == SENTINEL_GUARDIANS || _guardian == msg.sender)
+            revert InvalidGuardian("GS: invalid guardian");
+        if (ISafe(payable(msg.sender)).isOwner(_guardian))
+            revert GuardianIsOwner("GS: guardian is owner");
         GuardianStorageEntry storage entry = entries[msg.sender];
-        require(entry.guardians[_guardian] == address(0), "GS: duplicate guardian");
-        if (entry.count == 0){
+        if (entry.guardians[_guardian] != address(0))
+            revert DuplicateGuardian("GS: duplicate guardian");
+        if (entry.count == 0) {
             entry.guardians[SENTINEL_GUARDIANS] = _guardian;
             entry.guardians[_guardian] = SENTINEL_GUARDIANS;
         } else {
@@ -56,7 +71,7 @@ contract GuardianStorage is IGuardianStorage {
         }
         entry.count++;
         emit GuardianAdded(msg.sender, _guardian);
-        if (entry.threshold != _threshold){
+        if (entry.threshold != _threshold) {
             _changeThreshold(msg.sender, _threshold);
         }
     }
@@ -68,11 +83,13 @@ contract GuardianStorage is IGuardianStorage {
      */
     function revokeGuardianWithThreshold(address _prevGuardian, address _guardian, uint256 _threshold) external onlyWhenModuleIsEnabled() {
         GuardianStorageEntry storage entry = entries[msg.sender];
-        require(_guardian != address(0) && _guardian != SENTINEL_GUARDIANS, "GS: invalid guardian");
-        require(entry.guardians[_prevGuardian] == _guardian, "GS: invalid previous guardian");
-        require(entry.count - 1 >= _threshold, "GS: invalid threshold");
+        if (_guardian == address(0) || _guardian == SENTINEL_GUARDIANS)
+            revert InvalidGuardian("GS: invalid guardian");
+        if (entry.guardians[_prevGuardian] != _guardian)
+            revert InvalidPreviousGuardian("GS: invalid previous guardian");
+        if (entry.count - 1 < _threshold)
+            revert InvalidThreshold("GS: invalid threshold");
         
-        // Delegate the removal logic to the common internal function.
         _removeGuardian(msg.sender, _prevGuardian, _guardian, _threshold);
     }
 
@@ -86,10 +103,11 @@ contract GuardianStorage is IGuardianStorage {
 
     function _changeThreshold(address _wallet, uint256 _threshold) internal {
         GuardianStorageEntry storage entry = entries[_wallet];
-        // Validate that threshold is smaller than or equal to number of guardians.
-        require(_threshold <= entry.count, "GS: threshold must be lower or equal to guardians count");
-        if (entry.count > 0){
-            require(_threshold > 0, "GS: threshold cannot be 0");
+        if (_threshold > entry.count)
+            revert ThresholdExceedsGuardianCount("GS: threshold exceeds guardian count");
+        if (entry.count > 0) {
+            if (_threshold == 0)
+                revert ZeroThreshold("GS: zero threshold");
         }
         entry.threshold = _threshold;
         emit ChangedThreshold(_wallet, _threshold);
@@ -130,7 +148,7 @@ contract GuardianStorage is IGuardianStorage {
      */
     function getGuardians(address _wallet) public view returns (address[] memory) {
         GuardianStorageEntry storage entry = entries[_wallet];
-        if (entry.count == 0){
+        if (entry.count == 0) {
             return new address[](0);
         }
         address[] memory array = new address[](entry.count);
@@ -146,35 +164,38 @@ contract GuardianStorage is IGuardianStorage {
     }
 
     /**
-     * @dev Allows a guardian to remove itself from a wallet and change the threshold.
+     * @dev Allows a guardian to remove itself from a wallet.
+     * Once the guardian is removed, if the current threshold is higher than the number of remaining guardians,
+     * the threshold is automatically reduced to match the new guardian count.
      * @param _wallet The target wallet from which the guardian is removing itself.
-     * @param _threshold New threshold after removal.
-     *
-     * This function first verifies that the caller is a guardian for the given wallet.
-     * Then it traverses the linked list to find the previous guardian pointer
-     * and removes the caller from the list.
      */
-    function removeSelfGuardian(address _wallet, uint256 _threshold) external {
+    function removeSelfGuardian(address _wallet) external onlyWhenModuleIsEnabled() {
         GuardianStorageEntry storage entry = entries[_wallet];
-        require(isGuardian(_wallet, msg.sender), "GS: caller is not a guardian");
+        if (!isGuardian(_wallet, msg.sender))
+            revert CallerNotGuardian("GS: caller is not a guardian");
 
         // Find the previous guardian in the linked list.
         address prevGuardian = SENTINEL_GUARDIANS;
         while (entry.guardians[prevGuardian] != msg.sender) {
             prevGuardian = entry.guardians[prevGuardian];
-            require(prevGuardian != SENTINEL_GUARDIANS, "GS: guardian not found");
+            if (prevGuardian == SENTINEL_GUARDIANS)
+                revert GuardianNotFound("GS: guardian not found");
         }
         
-        require(entry.count - 1 >= _threshold, "GS: invalid threshold");
-
-        // Delegate the removal logic to the helper.
-        _removeGuardian(_wallet, prevGuardian, msg.sender, _threshold);
+        // Compute new threshold automatically.
+        uint256 newCount = entry.count - 1;
+        uint256 newThreshold = entry.threshold;
+        if (newThreshold > newCount) {
+            newThreshold = newCount;
+        }
+        
+        _removeGuardian(_wallet, prevGuardian, msg.sender, newThreshold);
     }
 
     // Internal helper to remove a guardian from the linked list.
     function _removeGuardian(address _wallet, address _prevGuardian, address _guardian, uint256 _threshold) internal {
         GuardianStorageEntry storage entry = entries[_wallet];
-        // Remove the guardian:
+        // Remove the guardian.
         entry.guardians[_prevGuardian] = entry.guardians[_guardian];
         entry.guardians[_guardian] = address(0);
         entry.count--;

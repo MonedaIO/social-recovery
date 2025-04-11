@@ -53,9 +53,8 @@ interface IGuardianStorage {
     function getGuardians(address _wallet) external view returns (address[] memory);
 
     /**
-     * @dev Allows a guardian to remove itself from a wallet and change the threshold.
+     * @dev Allows a guardian to remove itself from a wallet.
      * @param _wallet The target wallet from which the guardian is removing itself.
-     * @param _threshold New threshold after removal.
      */
-    function removeSelfGuardian(address _wallet, uint256 _threshold) external;
+    function removeSelfGuardian(address _wallet) external;
 }
