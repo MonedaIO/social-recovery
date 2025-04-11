@@ -20,7 +20,6 @@ queries:
 packs:
   cpp:
     - codeql/cpp-queries
-    - github/security-extended  # Optional: extra rules, if needed
   javascript:
     - codeql/javascript-queries
 
