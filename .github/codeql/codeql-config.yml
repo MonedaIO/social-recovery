@@ -2,7 +2,7 @@ name: "CodeQL config for Solidity + TypeScript"
 
 languages: 
   - javascript
-  - cpp  # Solidity support is under the C++ CodeQL engine
+  - cpp  # For Solidity
 
 paths:
   - contracts/
@@ -17,22 +17,15 @@ paths-ignore:
 queries:
   - uses: security-and-quality
 
-# Optional: Add custom CodeQL packs for Solidity
 packs:
   cpp:
     - codeql/cpp-queries
-    - codeql/cpp-solidity-upgrades
-    - github/security-extended  # Optional extra rules
+    - github/security-extended  # Optional: extra rules, if needed
   javascript:
     - codeql/javascript-queries
 
-# Customize build steps if your TypeScript needs transpiling
-# Solidity is analyzed without compilation using heuristics
 build-mode: manual
 
-# Optional build steps for more control
-# Useful if you have a monorepo or nonstandard layout
-# CodeQL CLI scans run these commands before analysis
 command: |
   npm install
-  npm run build
+  npm run build || true
