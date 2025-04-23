@@ -20,17 +20,20 @@ describe("SocialRecoveryModule", async () => {
   });
 
   async function setupTests() {
-    // await deployments.fixture();
     const guardianStorage = await ethers.deployContract("GuardianStorage", [], { signer: deployer });
-    const socialRecoveryModule = await ethers.deployContract(
-      "SocialRecoveryModule",
-      [3600],
-      { signer: deployer },
-    );
+    const socialRecoveryModule = await ethers.deployContract("SocialRecoveryModule", [], { signer: deployer });
     const account = await hre.ethers.deployContract("TestExecutor", [], { signer: deployer });
     await account.testSetup([owner1.address, owner2.address], 1, ADDRESS_ZERO, [await socialRecoveryModule.getAddress()]);
-    //
     return { account, socialRecoveryModule, guardianStorage };
+  }
+
+  async function setRecoveryPeriodForAccount(
+    socialRecoveryModule: SocialRecoveryModule,
+    account: TestExecutor,
+    period: number = 3600
+  ) {
+    const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, period]);
+    await account.exec(socialRecoveryModule.target, 0, setData);
   }
 
   async function _addGuardianWithThreshold(
@@ -482,14 +485,15 @@ describe("SocialRecoveryModule", async () => {
   describe("Execute Recovery", async () => {
     it("reverts if account has no guardians", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       const data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await expect(guardian1.sendTransaction({ to: socialRecoveryModule.target, data })).to.be.revertedWith("SM: empty guardians");
     });
     it("reverts if recovery doesn't have enough approvals", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 2);
-      //
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1]);
       const data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await expect(guardian1.sendTransaction({ to: socialRecoveryModule.target, data })).to.be.revertedWith(
@@ -498,14 +502,13 @@ describe("SocialRecoveryModule", async () => {
     });
     it("can not replace existing recovery if new one doesn't have more approvals", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 2);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian3.address, 2);
-      //
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1, guardian2]);
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
-      //
       await confirmRecovery(socialRecoveryModule, account, [newOwner2.address], 1, [guardian1, guardian3]);
       data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner2.address], 1]);
       await expect(guardian1.sendTransaction({ to: socialRecoveryModule.target, data })).to.be.revertedWith(
@@ -514,6 +517,7 @@ describe("SocialRecoveryModule", async () => {
     });
     it("allows execution of a recovery", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1]);
       const data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
@@ -529,11 +533,9 @@ describe("SocialRecoveryModule", async () => {
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian2.address, 2);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian3.address, 2);
-      //
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1, guardian2]);
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
-      //
       await confirmRecovery(socialRecoveryModule, account, [newOwner2.address], 1, [guardian1, guardian2, guardian3]);
       data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner2.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
@@ -550,6 +552,7 @@ describe("SocialRecoveryModule", async () => {
     });
     it("allows cancelling an ongoing recovery", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1]);
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
@@ -568,6 +571,7 @@ describe("SocialRecoveryModule", async () => {
     });
     it("reverts if recovery period has not passed yet", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1]);
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
@@ -577,17 +581,16 @@ describe("SocialRecoveryModule", async () => {
     });
     it("reverts if plugin was not enabled", async () => {
       const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      await setRecoveryPeriodForAccount(socialRecoveryModule, account);
       await _addGuardianWithThreshold(socialRecoveryModule, account, guardian1.address, 1);
       await confirmRecovery(socialRecoveryModule, account, [newOwner1.address], 1, [guardian1]);
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
-      //
       const removePluginData = account.interface.encodeFunctionData("disableModule", [
         SENTINEL_ADDRESS,
         socialRecoveryModule.target,
       ]);
       await account.exec(account.target, 0, removePluginData);
-      //
       await time.increase(3601);
       data = socialRecoveryModule.interface.encodeFunctionData("finalizeRecovery", [account.target]);
       await expect(account.exec(socialRecoveryModule.target, 0, data)).to.be.revertedWith("GS104");
@@ -610,7 +613,6 @@ describe("SocialRecoveryModule", async () => {
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
       await account.setMockModuleExecutionFunction(account.removeOwner.fragment.selector, true);
-      //
       await time.increase(3601);
       data = socialRecoveryModule.interface.encodeFunctionData("finalizeRecovery", [account.target]);
       await expect(account.exec(socialRecoveryModule.target, 0, data)).to.be.revertedWith("SM: owner removal failed");
@@ -622,7 +624,6 @@ describe("SocialRecoveryModule", async () => {
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address], 1]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
       await account.setMockModuleExecutionFunction(account.swapOwner.fragment.selector, true);
-      //
       await time.increase(3601);
       data = socialRecoveryModule.interface.encodeFunctionData("finalizeRecovery", [account.target]);
       await expect(account.exec(socialRecoveryModule.target, 0, data)).to.be.revertedWith("SM: owner replacement failed");
@@ -634,7 +635,6 @@ describe("SocialRecoveryModule", async () => {
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address, newOwner2.address], 2]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
       await account.setMockModuleExecutionFunction(account.addOwnerWithThreshold.fragment.selector, true);
-      //
       await time.increase(3601);
       data = socialRecoveryModule.interface.encodeFunctionData("finalizeRecovery", [account.target]);
       await expect(account.exec(socialRecoveryModule.target, 0, data)).to.be.revertedWith("SM: owner addition failed");
@@ -646,7 +646,6 @@ describe("SocialRecoveryModule", async () => {
       let data = socialRecoveryModule.interface.encodeFunctionData("executeRecovery", [account.target, [newOwner1.address, newOwner2.address], 2]);
       await guardian1.sendTransaction({ to: socialRecoveryModule.target, data });
       await account.setMockModuleExecutionFunction(account.changeThreshold.fragment.selector, true);
-      //
       await time.increase(3601);
       data = socialRecoveryModule.interface.encodeFunctionData("finalizeRecovery", [account.target]);
       await expect(account.exec(socialRecoveryModule.target, 0, data)).to.be.revertedWith("SM: change threshold failed");
@@ -728,6 +727,33 @@ describe("SocialRecoveryModule", async () => {
       await expect(guardian1.sendTransaction({ to: socialRecoveryModule.target, data })).to.be.revertedWith(
         "SM: confirmed signatures less than threshold",
       );
+    });
+  });
+  describe("Recovery Period", async () => {
+    it("should allow setting a recovery period once and then return the correct value", async () => {
+      const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      expect(await socialRecoveryModule.getRecoveryPeriod(account.target)).to.equal(0);
+
+      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 3600]);
+      await account.exec(socialRecoveryModule.target, 0, setData);
+
+      expect(await socialRecoveryModule.getRecoveryPeriod(account.target)).to.equal(3600);
+    });
+
+    it("should revert when setting the recovery period to zero", async () => {
+      const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      const setData = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 0]);
+      await expect(account.exec(socialRecoveryModule.target, 0, setData)).to.be.revertedWith("SM: invalid recovery period");
+    });
+
+    it("should revert when trying to set the recovery period twice", async () => {
+      const { account, socialRecoveryModule } = await loadFixture(setupTests);
+      
+      const firstSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 3600]);
+      await account.exec(socialRecoveryModule.target, 0, firstSet);
+      
+      const secondSet = socialRecoveryModule.interface.encodeFunctionData("setRecoveryPeriod", [account.target, 7200]);
+      await expect(account.exec(socialRecoveryModule.target, 0, secondSet)).to.be.revertedWith("SM: recovery period already set");
     });
   });
 });
